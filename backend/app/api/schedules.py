@@ -1,18 +1,30 @@
 from datetime import UTC, datetime
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Path, Response
+from redis import RedisError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import DB, CurrentUser
-from app.models import Schedule, Workspace
-from app.schemas.schedule import ScheduleCreate, ScheduleOut
+from app.models import Assignment, Availability, Schedule, SolverJob, Workspace
+from app.schemas.schedule import (
+    AssignmentOut,
+    AssignmentPatch,
+    JobAccepted,
+    JobOut,
+    ScheduleCreate,
+    ScheduleOut,
+)
+from app.services import queue
+from app.services.assignments import can_reassign
 
-router = APIRouter(prefix="/schedules", tags=["schedules"])
+router = APIRouter(tags=["schedules"])
+ResourceId = Annotated[int, Path(alias="id", gt=0, le=2147483647)]
 
 
-@router.post("", status_code=201, response_model=ScheduleOut)
+@router.post("/schedules", status_code=201, response_model=ScheduleOut)
 def create_schedule(
     data: ScheduleCreate, db: DB, user: CurrentUser, response: Response
 ) -> Schedule:
@@ -41,3 +53,116 @@ def create_schedule(
         raise HTTPException(409, "Schedule already exists") from exc
     response.headers["Cache-Control"] = "no-store"
     return schedule
+
+
+def owned_schedule(db: DB, user: CurrentUser, schedule_id: int) -> Schedule:
+    schedule = db.scalar(
+        select(Schedule)
+        .join(Workspace)
+        .where(Schedule.id == schedule_id, Workspace.owner_id == user.id)
+        .with_for_update(of=Schedule)
+    )
+    if not schedule:
+        raise HTTPException(404, "Schedule not found")
+    return schedule
+
+
+@router.post("/schedules/{id}/solve", status_code=202)
+def solve(schedule_id: ResourceId, db: DB, user: CurrentUser) -> JobAccepted:
+    schedule = owned_schedule(db, user, schedule_id)
+    previous = schedule.status
+    if previous not in ("collecting", "draft"):
+        raise HTTPException(409, "Schedule cannot be solved now")
+    workspace_id = schedule.workspace_id
+    try:
+        wait = queue.solve_retry_after(workspace_id)
+    except RedisError as exc:
+        raise HTTPException(503, "Queue unavailable") from exc
+    if wait:
+        raise HTTPException(
+            429, "Too many solve requests", headers={"Retry-After": str(wait)}
+        )
+
+    schedule.status = "processing"
+    job = SolverJob(schedule_id=schedule.id, workspace_id=workspace_id)
+    db.add(job)
+    db.flush()
+    job_id = job.id
+    # RQ may pick up the job immediately, so commit before enqueueing.
+    db.commit()
+    try:
+        queue.enqueue_solve(job_id, workspace_id, previous)
+    except RedisError as exc:
+        queue.fail_job(db, job_id, workspace_id, previous, "QUEUE_ERROR")
+        raise HTTPException(503, "Queue unavailable") from exc
+    return JobAccepted(job_id=job_id)
+
+
+@router.get("/solver-jobs/{job_id}", response_model=JobOut)
+def poll(
+    job_id: Annotated[int, Path(gt=0, le=2147483647)], db: DB, user: CurrentUser
+) -> SolverJob:
+    job = db.scalar(
+        select(SolverJob)
+        .join(Workspace, Workspace.id == SolverJob.workspace_id)
+        .where(SolverJob.id == job_id, Workspace.owner_id == user.id)
+    )
+    if not job:
+        raise HTTPException(404, "Job not found")
+    return job
+
+
+@router.patch("/assignments/{id}", response_model=AssignmentOut)
+def patch_assignment(
+    assignment_id: ResourceId, data: AssignmentPatch, db: DB, user: CurrentUser
+) -> Assignment:
+    pair = db.execute(
+        select(Assignment, Schedule)
+        .join(Schedule, Schedule.id == Assignment.schedule_id)
+        .join(Workspace, Workspace.id == Schedule.workspace_id)
+        .where(
+            Assignment.id == assignment_id,
+            Assignment.workspace_id == Workspace.id,
+            Workspace.owner_id == user.id,
+        )
+        .with_for_update(of=[Schedule, Assignment])
+    ).one_or_none()
+    if not pair:
+        raise HTTPException(404, "Assignment not found")
+    assignment, schedule = pair
+    if schedule.status != "draft":
+        raise HTTPException(409, "Only drafts can be edited")
+    if data.availability_id is None and data.is_locked is None:
+        raise HTTPException(422, "No changes supplied")
+    if (
+        data.availability_id is not None
+        and data.availability_id != assignment.availability_id
+    ):
+        if assignment.is_locked and data.is_locked is not False:
+            raise HTTPException(409, "Unlock the assignment first")
+        employee = db.scalar(
+            select(Availability).where(
+                Availability.workspace_id == schedule.workspace_id,
+                Availability.schedule_id == schedule.id,
+                Availability.id == data.availability_id,
+            )
+        )
+        if not employee:
+            raise HTTPException(404, "Availability not found")
+        if not can_reassign(db, assignment, employee):
+            raise HTTPException(409, "Assignment conflicts with availability or hours")
+        assignment.availability_id = employee.id
+    if data.is_locked is not None:
+        assignment.is_locked = data.is_locked
+    db.commit()
+    return assignment
+
+
+@router.post("/schedules/{id}/publish")
+def publish(schedule_id: ResourceId, db: DB, user: CurrentUser) -> dict[str, str]:
+    schedule = owned_schedule(db, user, schedule_id)
+    if schedule.status != "draft":
+        raise HTTPException(409, "Only drafts can be published")
+    schedule.status = "published"
+    db.commit()
+    return {"status": "published"}
