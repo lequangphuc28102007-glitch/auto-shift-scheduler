@@ -1,5 +1,7 @@
 *
 !app/
+!alembic.ini
+!alembic/
 !pyproject.toml
 !uv.lock
 **/__pycache__/
