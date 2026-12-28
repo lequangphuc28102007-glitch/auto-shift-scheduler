@@ -1,5 +1,7 @@
+from collections import Counter
 from dataclasses import replace
 from datetime import date, time, timedelta
+from time import perf_counter
 
 from ortools.sat.python import cp_model
 
@@ -25,8 +27,10 @@ def test_overlap_but_touching_allowed():
 
 
 def test_locked_over_preferred():
+    first = solve([AN], [AM])
+    locked = replace(first.assignments[0], is_locked=True)
     other = replace(BINH, slots={AM.key: "preferred"})
-    assert solve([AN, other], [AM], (LOCK,)).assignments == [LOCK]
+    assert solve([AN, other], [AM], (locked,)).assignments == [LOCK]
 
 
 def test_max_hours():
@@ -77,3 +81,27 @@ def test_unknown(monkeypatch):
     result = solve([AN], [AM])
     assert result.status == "UNKNOWN"
     assert result.assignments is None
+
+
+def test_fully_staffed():
+    result = solve([AN, BINH], [replace(AM, required_staff=2)])
+    assert result.warnings == []
+    assert set(result.assignments) == {Assignment(1, AM.key), Assignment(2, AM.key)}
+
+
+def test_week_25_employees_21_shifts():
+    shifts = [
+        replace(shift, shift_date=DAY + timedelta(days=day), required_staff=5)
+        for day in range(7)
+        for shift in (AM, PM, LATE)
+    ]
+    employees = [Employee(i, 25 if i < 5 else 20, 30, {}) for i in range(25)]
+    start = perf_counter()
+    result = solve(employees, shifts)
+    elapsed = perf_counter() - start
+    assert elapsed < 3.0
+    assert result.status in {"OPTIMAL", "FEASIBLE"}
+    assert result.warnings == []
+    assert Counter(a.shift_key for a in result.assignments) == {
+        shift.key: shift.required_staff for shift in shifts
+    }
