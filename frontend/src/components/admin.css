@@ -1,0 +1,167 @@
+.admin {
+  --teal:#087969;
+  --ink:#173534;
+  --muted:#586f70;
+  --line:#dce6e4;
+  --pad:clamp(16px,2.5vw,30px);
+  margin:-8px;
+  min-height:100dvh;
+  color:var(--ink);
+  background:#f4f8f7;
+  font:15px/1.5 system-ui,sans-serif;
+  overflow-wrap:anywhere;
+}
+.admin,.admin * {box-sizing:border-box}
+.admin :is(h1,h2,p,fieldset) {margin:0}
+.admin :is(h1,h2) {letter-spacing:-.035em;line-height:1.25}
+.admin h1 {font-size:clamp(24px,3vw,34px)}
+.admin h2 {font-size:21px}
+.admin p {color:var(--muted);font-size:14px;margin-top:6px}
+.admin a {color:inherit;text-decoration:none}
+.admin :is(button,input,select) {font:inherit;color:inherit}
+.admin :is(button,select,summary) {cursor:pointer;touch-action:manipulation}
+.admin button {background:none;border:none;padding:0}
+.admin button:disabled {cursor:default}
+.admin button:disabled:not(.slot button) {opacity:.6}
+.admin :focus-visible {outline:3px solid #3682ba;outline-offset:2px}
+.admin :is(.primary,.outline,.plain) {
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:14px;
+  font-weight:650;min-height:42px;padding:8px 16px;border-radius:10px;transition:.15s;
+}
+.admin .primary {background:var(--teal);color:white;box-shadow:0 2px 3px #066c5710}
+.admin .primary:hover {background:#065d52}
+.admin .outline {border:1px solid #ccdcda;background:white}
+.admin .outline:hover {background:#edf8f6;border-color:#58a797}
+.admin .plain {color:var(--teal);padding-inline:5px}
+.admin .plain:hover {color:#053d35;text-decoration:underline}
+.admin label {display:grid;font-weight:600;font-size:14px;gap:6px;min-width:0}
+.admin :is(input:not([type=checkbox]),select) {background:white;border:1px solid #cbdbd9;min-width:0;border-radius:9px;padding:9px 11px;font-size:15px;font-weight:400;height:44px;width:100%}
+.admin :is(.tools,.nav,.wordmark,.heading,.summary,.boardTitle,.person,.weeks article) {display:flex;align-items:center;gap:12px}
+.admin :is(.tools,.heading,.boardTitle,.summary) {flex-wrap:wrap}
+.admin header {background:#fff;border-bottom:1px solid var(--line)}
+.admin :is(.nav,main) {max-width:1320px;margin:auto;padding-inline:clamp(16px,5vw,64px)}
+.admin main {padding-block:30px 72px}
+.admin .nav {min-height:76px}
+.admin .wordmark {font-size:21px;letter-spacing:-.05em;font-weight:760;gap:8px}
+.admin nav {margin:0 auto 0 4vw;display:flex;gap:6px}
+.admin nav a {padding:10px 16px;border-radius:10px;color:var(--muted);font-size:14px;font-weight:600}
+.admin nav a[aria-current],.admin nav a:hover {background:#e5f6ef;color:#096f5b}
+.admin .nav select {width:auto;max-width:25vw;font-size:14px;height:40px}
+.admin .nav strong {max-width:36%;font-size:14px}
+.admin .exit {width:40px}
+.admin .heading {justify-content:space-between;margin:14px 0 24px}
+.admin .heading p,.admin .summary {margin-top:9px;color:var(--muted);font-size:14px}
+.admin .panel,.admin dialog,.admin .authBox {background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:0 4px 16px #172f3205}
+.admin .empty {text-align:center;padding:72px var(--pad)}
+.admin .empty p {margin:10px 0 20px}
+.admin dialog {width:min(440px,94vw);color:var(--ink);padding:26px}
+.admin dialog::backdrop {background:#0d282966;backdrop-filter:blur(3px)}
+.admin dialog :is(label,.tools) {margin-top:20px}
+.admin .pair {display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.admin :is(dialog,.editor) .tools {justify-content:flex-end}
+.admin [role=alert],.admin [role=status],.admin .shortage {color:#9c3135;background:#ffece9;padding:14px 18px;border-radius:12px;margin:16px 0;font-size:14px}
+.admin [role=status] {color:#0e6653;background:#dbf6eb}
+.admin [role=alert] a {text-decoration:underline}
+
+.admin.login {display:grid;place-items:center;padding:20px}
+.admin .authBox {display:grid;grid-template-columns:1fr 1fr;max-width:900px;width:100%;overflow:hidden;box-shadow:0 24px 70px #17453f12}
+.admin .authBox :is(section,form) {padding:clamp(28px,4.4vw,60px)}
+.admin .authArt {display:flex;flex-direction:column;background:radial-gradient(circle at 80% 105%,#128777,transparent 60%),#0a4946;color:white}
+.admin .authArt h1 {font-size:clamp(36px,4vw,50px);line-height:1.14;margin-top:62px}
+.admin .authArt p {color:#bfe4dc;font-size:16px;margin:16px 0 38px}
+.admin .illustration {margin-top:auto;display:grid;gap:10px;padding:16px;background:#ffffff12;border-radius:16px;border:1px solid #ffffff33;transform:rotate(-4deg)}
+.admin .illustration div {display:grid;grid-template-columns:repeat(7,1fr);gap:9px;align-items:center}
+.admin .illustration span {background:#ffffff4a;height:5px;border-radius:3px}
+.admin .illustration i {width:18px;height:18px;border-radius:50%;background:#9ff5ce}
+.admin .illustration b {height:16px;border-radius:6px;background:#9ff5ce;grid-column:span 3}
+.admin .illustration b:last-child {opacity:.5;grid-column:6/8}
+.admin .illustration div:nth-child(3) :is(i,b) {background:#ffd684}
+.admin .illustration div:nth-child(3) b:first-of-type {grid-column:3/6}
+.admin .illustration div:last-child :is(i,b) {background:#cfbef9}
+.admin .illustration div:last-child b:first-of-type {grid-column:2/4}
+.admin .illustration div:last-child b:last-child {grid-column:5/7}
+.admin .authBox form {align-self:center}
+.admin .authBox h2 {font-size:28px}
+.admin .authBox label {margin-top:22px}
+.admin .authBox button {width:100%;margin-top:10px}
+.admin .authBox .primary {min-height:48px;margin-top:26px;font-size:16px}
+
+.admin .weeks article {padding:22px var(--pad);gap:20px}
+.admin .weeks article+article {border-top:1px solid var(--line)}
+.admin .weeks .tools {margin-left:auto}
+.admin .dateTile {background:#ecf6f3;border-radius:12px;line-height:1.25;color:#116f60;text-align:center;padding:9px;width:58px;font-size:12px}
+.admin .dateTile b {display:block;font-size:22px}
+.admin .weekText a {font-weight:700;font-size:17px}
+.admin .weekText a:hover {color:var(--teal)}
+.admin .badge {color:#3f5295;background:#edf0ff;display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:20px;font-size:13px;font-weight:600}
+.admin .badge:before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.admin .draft {background:#fff1d6;color:#8a5208}
+.admin .processing {background:#f4e9ff;color:#76489e}
+.admin .published {background:#def7e9;color:#14664e}
+.admin .editor {max-width:1040px;padding:var(--pad)}
+.admin fieldset {padding:0;border:0;min-width:0;margin:24px 0}
+.admin .template {display:grid;gap:14px;grid-template-columns:2fr 1.4fr 1.4fr 1fr 112px 60px;align-items:end;padding:16px 0;border-top:1px solid var(--line)}
+.admin .switch {display:flex;align-items:center;min-height:44px;cursor:pointer}
+.admin .switch input {appearance:none;width:36px;height:22px;border-radius:14px;background:#a1b3b1;padding:3px;margin:0;cursor:pointer}
+.admin .switch input:checked {background:var(--teal)}
+.admin .switch input:before {content:"";display:block;border-radius:50%;width:16px;height:16px;background:white}
+.admin .switch input:checked:before {transform:translateX(14px)}
+
+.admin .shortage {color:#824d09;background:#fff5df;border:1px solid #f2d8a2}
+.admin .shortage summary {font-weight:700}
+.admin .shortage ul {display:flex;gap:6px 18px;flex-wrap:wrap;max-height:112px;overflow:auto;list-style:none;margin:10px 0 0;padding:0}
+.admin .board {overflow:hidden}
+.admin .boardTitle {justify-content:space-between;padding:18px var(--pad)}
+.admin .boardTitle p {margin:0}
+.admin .tableScroll {overflow:auto;max-height:70vh}
+.admin table {border-spacing:0;width:100%;text-align:center;font-size:14px;font-variant-numeric:tabular-nums}
+.admin :is(th,td) {border-top:1px solid var(--line);padding:10px 5px;min-width:108px;border-right:1px solid #edf2f2}
+.admin th:first-child {text-align:left;min-width:156px;max-width:204px;position:sticky;left:0;background:white;z-index:1;padding-left:16px}
+.admin thead th {position:sticky;top:0;z-index:2}
+.admin thead th,.admin thead th:first-child {background:#f4f8f8;color:#405c5a;font-size:13px}
+.admin thead th:first-child {z-index:3}
+.admin th:last-child {min-width:116px}
+.admin table small {display:block;font-size:12px;font-weight:450}
+.admin .person {gap:8px}
+.admin .person b {display:grid;place-items:center;width:30px;height:30px;flex-shrink:0;border-radius:50%}
+.admin tbody tr {--bg:hsl(var(--hue) 68% 92%);--fg:hsl(var(--hue) 62% 25%)}
+.admin th .missing {margin:3px auto 0;width:fit-content;background:#fff1cc;color:#874700;border-radius:6px;padding:2px 7px;font-weight:650}
+.admin .slot,.admin .person b {background:var(--bg);color:var(--fg)}
+.admin .slot {display:flex;min-height:52px;border-radius:9px}
+.admin .slot+.slot {margin-top:5px}
+.admin .slot button:first-child {flex:1;font-size:13px;font-weight:700;padding:4px}
+.admin .slot small {font-size:11px;white-space:nowrap}
+.admin .slot button[aria-pressed] {width:30px;border-left:1px solid #0000000c;display:grid;place-items:center}
+.admin .slot button[aria-pressed=false] {opacity:.68}
+.admin .slot button[aria-pressed=true] {background:#0000000b;border-radius:0 9px 9px 0}
+.admin .slot button:enabled:hover {box-shadow:inset 0 0 0 1px currentColor;border-radius:8px}
+.admin .totals {color:var(--muted)}
+.admin .totals strong {color:var(--ink);font-size:16px}
+.admin .footnote {border-top:1px solid var(--line);padding:14px 20px}
+@media(max-width:920px){
+  .admin .weeks article {flex-wrap:wrap;gap:12px}
+  .admin .weeks .tools {width:100%;margin-left:0}
+  .admin .template {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:700px){
+  .admin .nav {flex-wrap:wrap;padding-block:12px;gap:8px}
+  .admin nav {order:4;width:100%;margin:4px 0 0}
+  .admin nav a {flex:1;text-align:center;padding:7px}
+  .admin .nav :is(select,strong) {margin-left:auto;max-width:40vw}
+  .admin .wordmark {font-size:18px}
+  .admin .nav strong {font-size:12px}
+  .admin main {padding-top:16px}
+  .admin .authBox {grid-template-columns:1fr;max-width:420px}
+  .admin .authArt > :not(.wordmark) {display:none}
+  .admin .authBox section {padding-block:20px}
+  .admin .template {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .admin .tools {gap:8px}
+  .admin :is(.outline,.primary) {padding-inline:10px}
+  .admin .dateTile {display:none}
+  .admin .weekText {width:100%}
+  .admin th:first-child {min-width:106px;max-width:120px;padding-left:8px}
+  .admin .person {display:block}
+  .admin .slot button[aria-pressed] {width:38px}
+  .admin .slot {min-width:110px}
+  .admin :is(input:not([type=checkbox]),select) {font-size:16px}
+}

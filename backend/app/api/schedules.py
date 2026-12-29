@@ -8,13 +8,21 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import DB, CurrentUser
-from app.models import Assignment, Availability, Schedule, SolverJob, Workspace
+from app.models import (
+    Assignment,
+    Availability,
+    Schedule,
+    ShiftTemplate,
+    SolverJob,
+    Workspace,
+)
 from app.schemas.schedule import (
     AssignmentOut,
     AssignmentPatch,
     JobAccepted,
     JobOut,
     ScheduleCreate,
+    ScheduleDetail,
     ScheduleOut,
 )
 from app.services import queue
@@ -65,6 +73,44 @@ def owned_schedule(db: DB, user: CurrentUser, schedule_id: int) -> Schedule:
     if not schedule:
         raise HTTPException(404, "Schedule not found")
     return schedule
+
+
+@router.get("/schedules/{id}", response_model=ScheduleDetail)
+def schedule_detail(
+    schedule_id: ResourceId, db: DB, user: CurrentUser, response: Response
+) -> dict:
+    pair = db.execute(
+        select(Schedule, Workspace)
+        .join(Workspace)
+        .where(Schedule.id == schedule_id, Workspace.owner_id == user.id)
+    ).one_or_none()
+    if not pair:
+        raise HTTPException(404, "Schedule not found")
+    schedule, workspace = pair
+    scope = {"workspace_id": workspace.id, "schedule_id": schedule.id}
+    jobs = select(SolverJob).filter_by(**scope).order_by(SolverJob.id.desc()).limit(1)
+    job = db.scalar(jobs)
+    last_success = (
+        job
+        if job and job.status == "completed"
+        else db.scalar(jobs.where(SolverJob.status == "completed"))
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "workspace": workspace,
+        "schedule": schedule,
+        "shift_templates": db.scalars(
+            select(ShiftTemplate)
+            .where(ShiftTemplate.workspace_id == workspace.id)
+            .order_by(ShiftTemplate.start_time)
+        ).all(),
+        "employees": db.scalars(
+            select(Availability).filter_by(**scope).order_by(Availability.id)
+        ).all(),
+        "assignments": db.scalars(select(Assignment).filter_by(**scope)).all(),
+        "job": job,
+        "warnings": last_success.warnings if last_success else [],
+    }
 
 
 @router.post("/schedules/{id}/solve", status_code=202)
