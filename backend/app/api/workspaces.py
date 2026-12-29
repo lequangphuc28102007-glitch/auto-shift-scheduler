@@ -2,7 +2,8 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
 from app.api.deps import DB, CurrentUser, OwnedWorkspace
-from app.models import ShiftTemplate, Workspace
+from app.models import Schedule, ShiftTemplate, Workspace
+from app.schemas.schedule import ScheduleOut
 from app.schemas.workspace import (
     TemplateInput,
     TemplateOut,
@@ -11,6 +12,28 @@ from app.schemas.workspace import (
 )
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
+
+
+@router.get("", response_model=list[WorkspaceOut])
+def list_workspaces(db: DB, user: CurrentUser) -> list[Workspace]:
+    return list(
+        db.scalars(
+            select(Workspace)
+            .where(Workspace.owner_id == user.id)
+            .order_by(Workspace.id)
+        )
+    )
+
+
+@router.get("/{id}/schedules", response_model=list[ScheduleOut])
+def list_schedules(db: DB, workspace: OwnedWorkspace) -> list[Schedule]:
+    return list(
+        db.scalars(
+            select(Schedule)
+            .where(Schedule.workspace_id == workspace.id)
+            .order_by(Schedule.week_start_date.desc())
+        )
+    )
 
 
 @router.post("", status_code=201, response_model=WorkspaceOut)

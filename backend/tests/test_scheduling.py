@@ -117,6 +117,15 @@ def test_solve_lock_and_publish(setup_week, monkeypatch):
     assert sum(w["missing"] for w in result["warnings"]) == 3
     rows = db.scalars(select(Assignment).where(Assignment.schedule_id == week.id)).all()
     assert len(rows) == 4
+    detail = client.get(path).json()
+    assert len(detail["assignments"]) == 4
+    assert len(detail["employees"]) == 2
+    assert "edit_code_hash" not in detail["employees"][0]
+    assert detail["warnings"] == result["warnings"]
+    assert detail["job"]["job_id"] == job_id
+    assert client.get("/workspaces").json()[0]["id"] == week.workspace_id
+    weeks = f"/workspaces/{week.workspace_id}/schedules"
+    assert client.get(weeks).json()[0]["id"] == week.id
     row = rows[0]
     patch = f"/assignments/{row.id}"
     other = next(e for e in staff if e.id != row.availability_id)
@@ -132,6 +141,9 @@ def test_solve_lock_and_publish(setup_week, monkeypatch):
     with monkeypatch.context() as m:
         m.setitem(app.dependency_overrides, current_user, lambda: User(id=-1))
         assert client.get(poll).status_code == 404
+        assert client.get(path).status_code == 404
+        assert client.get(weeks).status_code == 404
+        assert client.get("/workspaces").json() == []
         assert client.patch(patch, json={"is_locked": False}).status_code == 404
         for suffix in ("/solve", "/publish"):
             assert client.post(path + suffix).status_code == 404

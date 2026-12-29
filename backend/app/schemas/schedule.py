@@ -1,6 +1,8 @@
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
+
+from app.schemas.workspace import TemplateOut, WorkspaceOut
 
 
 class ScheduleCreate(BaseModel):
@@ -14,6 +16,11 @@ class ScheduleOut(ScheduleCreate):
     id: int
     share_token: str
     status: str
+
+    @computed_field
+    @property
+    def registration_open(self) -> bool:
+        return self.status == "collecting" and self.deadline_at > datetime.now(UTC)
 
 
 class PublicTemplate(BaseModel):
@@ -59,3 +66,21 @@ class AssignmentOut(BaseModel):
     shift_template_id: int
     shift_date: date
     is_locked: bool
+
+
+class EmployeeOut(BaseModel):
+    id: int
+    employee_name: str
+    target_hours: float
+    max_hours: float
+    slots: dict[str, str]
+
+
+class ScheduleDetail(BaseModel):
+    workspace: WorkspaceOut
+    schedule: ScheduleOut
+    shift_templates: list[TemplateOut]
+    employees: list[EmployeeOut]
+    assignments: list[AssignmentOut]
+    job: JobOut | None
+    warnings: list[dict]
