@@ -1,6 +1,6 @@
 import os
 import secrets
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from time import perf_counter
 
 import pytest
@@ -12,6 +12,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app import worker
+from app.api import public
 from app.api.deps import current_user
 from app.core.database import get_db
 from app.main import app
@@ -32,7 +33,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture
-def setup_week(monkeypatch):
+def scheduling_client(monkeypatch):
     engine = create_engine(os.environ["TEST_DATABASE_URL"])
     redis = Redis.from_url(os.environ["TEST_REDIS_URL"])
     name = secrets.token_hex(8)
@@ -48,47 +49,54 @@ def setup_week(monkeypatch):
             with Session(conn, join_transaction_mode="create_savepoint") as session:
                 yield session
 
-        owner = User(email=f"{name}@example.org", password_hash="unused")
-        db.add(owner)
-        db.flush()
-        store = Workspace(
-            owner_id=owner.id, name="Shop", opens_at=time(7), closes_at=time(23)
-        )
-        db.add(store)
-        db.flush()
-        week = Schedule(
-            workspace_id=store.id,
-            week_start_date=date(2026, 1, 5),
-            deadline_at=datetime.now(UTC),
-        )
-        shift = ShiftTemplate(
-            workspace_id=store.id,
-            name="AM",
-            start_time=time(7),
-            end_time=time(12),
-            required_staff=1,
-        )
-        db.add_all([week, shift])
-        db.flush()
-        staff = [
-            Availability(
-                workspace_id=store.id,
-                schedule_id=week.id,
-                employee_name=n,
-                target_hours=5,
-                max_hours=10,
-                slots={},
-                edit_code_hash="unused",
-            )
-            for n in ("An", "Binh")
-        ]
-        db.add_all(staff)
-        db.flush()
+        monkeypatch.setattr(public, "redis_client", lambda: redis)
         monkeypatch.setitem(app.dependency_overrides, get_db, sessions)
-        monkeypatch.setitem(app.dependency_overrides, current_user, lambda: owner)
-        with TestClient(app) as client:
-            yield client, db, week, staff, jobs
+        with TestClient(app, client=(name, 123)) as client:
+            yield client, db, jobs
         tx.rollback()
+
+
+@pytest.fixture
+def setup_week(scheduling_client, monkeypatch):
+    client, db, jobs = scheduling_client
+    owner = User(email=f"{jobs.name}@example.org", password_hash="unused")
+    db.add(owner)
+    db.flush()
+    store = Workspace(
+        owner_id=owner.id, name="Shop", opens_at=time(7), closes_at=time(23)
+    )
+    db.add(store)
+    db.flush()
+    week = Schedule(
+        workspace_id=store.id,
+        week_start_date=date(2026, 1, 5),
+        deadline_at=datetime.now(UTC),
+    )
+    shift = ShiftTemplate(
+        workspace_id=store.id,
+        name="AM",
+        start_time=time(7),
+        end_time=time(12),
+        required_staff=1,
+    )
+    db.add_all([week, shift])
+    db.flush()
+    staff = [
+        Availability(
+            workspace_id=store.id,
+            schedule_id=week.id,
+            employee_name=n,
+            target_hours=5,
+            max_hours=10,
+            slots={},
+            edit_code_hash="unused",
+        )
+        for n in ("An", "Binh")
+    ]
+    db.add_all(staff)
+    db.flush()
+    monkeypatch.setitem(app.dependency_overrides, current_user, lambda: owner)
+    return client, db, week, staff, jobs
 
 
 def run_next(jobs):
@@ -96,6 +104,113 @@ def run_next(jobs):
     SimpleWorker(
         [jobs], connection=jobs.connection, serializer=JSONSerializer
     ).execute_job(job, jobs)
+
+
+def test_registration_to_published_schedule(scheduling_client, monkeypatch):
+    client, _, jobs = scheduling_client
+    monkeypatch.setenv("SECRET_KEY", secrets.token_hex(32))
+    credentials = {
+        "email": f"{jobs.name}@example.org",
+        "password": secrets.token_urlsafe(),
+    }
+    assert client.post("/auth/register", json=credentials).status_code == 201
+    login = client.post("/auth/login", json=credentials)
+    auth = {"Authorization": "Bearer " + login.json()["access_token"]}
+    store = client.post(
+        "/workspaces",
+        headers=auth,
+        json={"name": "Shop", "opens_at": "07:00", "closes_at": "23:00"},
+    )
+    assert store.status_code == 201
+    workspace_id = store.json()["id"]
+    templates = client.put(
+        f"/workspaces/{workspace_id}/shift-templates",
+        headers=auth,
+        json=[
+            {
+                "name": "AM",
+                "start_time": "07:00",
+                "end_time": "12:00",
+                "required_staff": 1,
+            }
+        ],
+    )
+    assert templates.status_code == 200
+    shift = templates.json()[0]["id"]
+    now = datetime.now(UTC)
+    start = now.date() + timedelta(days=7 - now.weekday())
+    days = [(start + timedelta(days=i)).isoformat() for i in range(7)]
+    created = client.post(
+        "/schedules",
+        headers=auth,
+        json={
+            "workspace_id": workspace_id,
+            "week_start_date": days[0],
+            "deadline_at": (now + timedelta(hours=1)).isoformat(),
+        },
+    )
+    assert created.status_code == 201
+    week = created.json()
+    path = f"/schedules/{week['id']}"
+    link = "/public/schedules/" + week["share_token"]
+    assert client.get(path).status_code == 401
+    assert client.get(link).json()["shift_templates"][0]["id"] == shift
+
+    # Complementary availability, with nobody available on Sunday.
+    expected = {}
+    for name, available in (("An", days[:3]), ("Binh", days[3:6])):
+        data = {
+            "employee_name": name,
+            "target_hours": 15,
+            "max_hours": 15,
+            "slots": {
+                f"{day}:{shift}": "free" if day in available else "busy_hard"
+                for day in days
+            },
+        }
+        receipt = client.post(link + "/availabilities", json=data)
+        assert receipt.status_code == 201
+        assert receipt.headers["cache-control"] == "no-store"
+        expected.update(dict.fromkeys(available, receipt.json()["id"]))
+
+    view = client.get(link)
+    assert view.headers["cache-control"] == "no-store"
+    assert set(view.json()) == {
+        "workspace_name",
+        "timezone",
+        "week_start_date",
+        "deadline_at",
+        "shift_templates",
+    }
+
+    def solve_week():
+        accepted = client.post(path + "/solve", headers=auth)
+        assert accepted.status_code == 202
+        assert client.get(link).status_code == 410
+        run_next(jobs)
+        board = client.get(path, headers=auth).json()
+        assert board["schedule"]["status"] == "draft"
+        assert board["job"]["job_id"] == accepted.json()["job_id"]
+        assert board["warnings"] == [
+            {"shift_date": days[6], "shift_template_id": shift, "missing": 1}
+        ]
+        rows = board["assignments"]
+        assert len(rows) == len(expected)
+        assert {r["shift_date"]: r["availability_id"] for r in rows} == expected
+        return rows
+
+    first = solve_week()[0]
+    locked = client.patch(
+        f"/assignments/{first['id']}", headers=auth, json={"is_locked": True}
+    )
+    assert locked.json() == first | {"is_locked": True}
+    draft = solve_week()
+    assert locked.json() in draft
+    assert client.post(path + "/publish", headers=auth).status_code == 200
+    final = client.get(path, headers=auth).json()
+    assert final["schedule"]["status"] == "published"
+    assert {a["id"]: a for a in final["assignments"]} == {a["id"]: a for a in draft}
+    assert client.post(link + "/availabilities", json=data).status_code == 410
 
 
 def test_solve_lock_and_publish(setup_week, monkeypatch):

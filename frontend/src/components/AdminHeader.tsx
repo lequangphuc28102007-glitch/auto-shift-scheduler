@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { logout } from "../lib/api";
@@ -88,31 +88,65 @@ export function AdminHeader({ store, stores }: { store?: Workspace; stores?: Wor
 
 export function CopyLink({ token }: { token: string }) {
   const [message, setMessage] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+
   async function copy() {
     const url = new URL("/s/" + encodeURIComponent(token), window.location.origin).href;
+    const modal = dialog.current;
+    const input = field.current;
+    if (!modal || !input) return;
+
+    const selectLink = () => {
+      input.value = url;
+      modal.showModal();
+      input.select();
+    };
+
     try {
-      await navigator.clipboard.writeText(url);
-      setMessage("Đã sao chép");
-      setTimeout(() => setMessage(""), 2500);
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        // HTTP on the local network has no Clipboard API.
+        selectLink();
+        if (!document.execCommand?.("copy")) return;
+        modal.close();
+      }
     } catch {
-      window.prompt("Sao chép liên kết này để gửi qua Zalo", url);
+      if (modal.isConnected && !modal.open) selectLink();
+      return;
     }
+    setMessage("Đã sao chép");
+    setTimeout(() => setMessage(""), 2500);
   }
   return (
-    <button className="outline" onClick={copy} aria-live="polite">
-      <svg
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        aria-hidden="true"
-      >
-        <rect x="8" y="8" width="13" height="13" rx="3" />
-        <path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2" />
-      </svg>
-      {message || "Sao chép link Zalo"}
-    </button>
+    <>
+      <button type="button" className="outline" onClick={copy} aria-live="polite">
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          aria-hidden="true"
+        >
+          <rect x="8" y="8" width="13" height="13" rx="3" />
+          <path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2" />
+        </svg>
+        {message || "Sao chép link Zalo"}
+      </button>
+      <dialog ref={dialog} aria-label="Sao chép link Zalo">
+        <h2>Sao chép link Zalo</h2>
+        <p>Nhấn Ctrl+C hoặc nhấn giữ liên kết và chọn Sao chép.</p>
+        <label>
+          Liên kết đăng ký
+          <input ref={field} readOnly onClick={(e) => e.currentTarget.select()} />
+        </label>
+        <form method="dialog" className="tools">
+          <button className="outline">Đóng</button>
+        </form>
+      </dialog>
+    </>
   );
 }
