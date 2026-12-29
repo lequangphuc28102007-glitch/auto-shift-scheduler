@@ -138,6 +138,16 @@
 .admin .totals {color:var(--muted)}
 .admin .totals strong {color:var(--ink);font-size:16px}
 .admin .footnote {border-top:1px solid var(--line);padding:14px 20px}
+.admin .scheduleExport {width:1280px;padding:28px;background:#fff}
+.admin .scheduleExport h2 {color:var(--teal);font-size:26px}
+.admin .scheduleExport p {font-size:18px;margin:4px 0 20px}
+.admin .scheduleExport table {table-layout:fixed;border:1px solid var(--line)}
+.admin .scheduleExport th {position:static}
+.admin .scheduleExport th:first-child {width:205px;max-width:none;padding-left:12px}
+.admin .scheduleExport .person {display:flex}
+.admin .scheduleExport .slot {min-width:0}
+.admin .scheduleExport .slot button {font-size:15px;min-width:0;overflow-wrap:anywhere}
+.admin .scheduleExport .slot small {font-size:13px}
 @media(max-width:920px){
   .admin .weeks article {flex-wrap:wrap;gap:12px}
   .admin .weeks .tools {width:100%;margin-left:0}

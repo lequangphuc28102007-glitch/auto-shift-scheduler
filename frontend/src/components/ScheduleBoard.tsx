@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { jobStatus, patchAssignment, publish, scheduleDetail, solve } from "../lib/api";
 import { statusLabels, weekDays, weekLabel } from "../lib/week";
@@ -42,7 +43,14 @@ const failures: Record<string, string> = {
   NO_SHIFTS: "Cần bật ít nhất một mẫu ca trước khi xếp lịch.",
 };
 
-export default function ScheduleBoard({ initial }: { initial: ScheduleDetail }) {
+export default function ScheduleBoard({
+  initial,
+  children,
+}: {
+  initial: ScheduleDetail;
+  children: React.ReactNode;
+}) {
+  const router = useRouter();
   const [board, setBoard] = useState(initial);
   const { employees, assignments, schedule, warnings, job, shift_templates } = board;
   const [jobId, setJobId] = useState(schedule.status === "processing" ? job?.job_id : undefined);
@@ -124,6 +132,7 @@ export default function ScheduleBoard({ initial }: { initial: ScheduleDetail }) 
       const result = await publish(schedule.id);
       if (!result.data) return setError(result.error);
       setBoard({ ...board, schedule: { ...schedule, status: "published" } });
+      router.refresh();
     });
   }
 
@@ -142,6 +151,7 @@ export default function ScheduleBoard({ initial }: { initial: ScheduleDetail }) 
           </div>
         </div>
         <div className="tools">
+          {published && children}
           {schedule.registration_open && !jobId && <CopyLink token={schedule.share_token} />}
           {!published && (
             <button
@@ -201,7 +211,7 @@ export default function ScheduleBoard({ initial }: { initial: ScheduleDetail }) 
           </button>
         </section>
       ) : (
-        <section className="panel board">
+        <section id="schedule-board" className="panel board">
           <div className="boardTitle">
             <h2>Bảng phân ca</h2>
             {schedule.status === "collecting" && !jobId ? (
