@@ -27,9 +27,11 @@ from app.schemas.schedule import (
 )
 from app.services import queue
 from app.services.assignments import can_reassign
+from app.services.schedule_xlsx import schedule_xlsx
 
 router = APIRouter(tags=["schedules"])
 ResourceId = Annotated[int, Path(alias="id", gt=0, le=2147483647)]
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 @router.post("/schedules", status_code=201, response_model=ScheduleOut)
@@ -75,10 +77,9 @@ def owned_schedule(db: DB, user: CurrentUser, schedule_id: int) -> Schedule:
     return schedule
 
 
-@router.get("/schedules/{id}", response_model=ScheduleDetail)
-def schedule_detail(
-    schedule_id: ResourceId, db: DB, user: CurrentUser, response: Response
-) -> dict:
+def schedule_with_workspace(
+    db: DB, user: CurrentUser, schedule_id: int
+) -> tuple[Schedule, Workspace]:
     pair = db.execute(
         select(Schedule, Workspace)
         .join(Workspace)
@@ -86,7 +87,36 @@ def schedule_detail(
     ).one_or_none()
     if not pair:
         raise HTTPException(404, "Schedule not found")
-    schedule, workspace = pair
+    return pair[0], pair[1]
+
+
+@router.get(
+    "/schedules/{id}/export-xlsx",
+    response_class=Response,
+    responses={
+        200: {"content": {XLSX: {"schema": {"type": "string", "format": "binary"}}}}
+    },
+)
+def export_xlsx(schedule_id: ResourceId, db: DB, user: CurrentUser) -> Response:
+    schedule, workspace = schedule_with_workspace(db, user, schedule_id)
+    if schedule.status != "published":
+        raise HTTPException(409, "Only published schedules can be exported")
+    filename = f"ShiftSync-{schedule.week_start_date}.xlsx"
+    return Response(
+        schedule_xlsx(db, schedule, workspace.name),
+        media_type=XLSX,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/schedules/{id}", response_model=ScheduleDetail)
+def schedule_detail(
+    schedule_id: ResourceId, db: DB, user: CurrentUser, response: Response
+) -> dict:
+    schedule, workspace = schedule_with_workspace(db, user, schedule_id)
     scope = {"workspace_id": workspace.id, "schedule_id": schedule.id}
     jobs = select(SolverJob).filter_by(**scope).order_by(SolverJob.id.desc()).limit(1)
     job = db.scalar(jobs)

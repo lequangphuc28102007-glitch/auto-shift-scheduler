@@ -17,6 +17,11 @@ export default async function SchedulePage({ params }: { params: Promise<{ id: s
         </Link>
         {data ? (
           <ScheduleBoard key={id + data.schedule.status} initial={data}>
+            {data.schedule.status === "published" && (
+              <a className="outline" href={`/dashboard/schedules/${data.schedule.id}/export-xlsx`}>
+                Tải Excel
+              </a>
+            )}
             {data.schedule.status === "published" && data.employees.length > 0 && (
               <>
                 <CopyScheduleButton text={formatScheduleText(data)} />

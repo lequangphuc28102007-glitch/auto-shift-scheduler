@@ -1,10 +1,12 @@
 import os
 import secrets
 from datetime import UTC, date, datetime, time, timedelta
+from io import BytesIO
 from time import perf_counter
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 from redis import Redis, RedisError
 from rq import Queue, SimpleWorker
 from rq.serializers import JSONSerializer
@@ -269,6 +271,61 @@ def test_solve_lock_and_publish(setup_week, monkeypatch):
     assert client.post(path + "/publish").json() == {"status": "published"}
     assert client.patch(patch, json={"is_locked": False}).status_code == 409
     assert client.post(path + "/solve").status_code == 409
+
+
+def test_export_published_week(setup_week, monkeypatch):
+    client, db, week, staff, _ = setup_week
+    path = f"/schedules/{week.id}/export-xlsx"
+    with monkeypatch.context() as m:
+        m.delitem(app.dependency_overrides, current_user)
+        assert client.get(path).status_code == 401
+    assert client.get(path).status_code == 409
+    week.status = "draft"
+    staff[0].employee_name = "=Nguyễn An"
+    night = ShiftTemplate(
+        workspace_id=week.workspace_id,
+        name="=Đêm",
+        start_time=time(22),
+        end_time=time(2, 30),
+        required_staff=1,
+    )
+    db.add(night)
+    db.flush()
+    morning = db.scalar(
+        select(ShiftTemplate).filter_by(workspace_id=week.workspace_id, name="AM")
+    )
+    for shift in (night, morning):
+        db.add(
+            Assignment(
+                workspace_id=week.workspace_id,
+                schedule_id=week.id,
+                availability_id=staff[0].id,
+                shift_date=week.week_start_date,
+                shift_template_id=shift.id,
+            )
+        )
+    db.flush()
+    assert client.get(path).status_code == 409
+    assert client.post(f"/schedules/{week.id}/publish").status_code == 200
+    with monkeypatch.context() as m:
+        m.setitem(app.dependency_overrides, current_user, lambda: User(id=-1))
+        assert client.get(path).status_code == 404
+    result = client.get(path)
+    assert result.status_code == 200
+    assert result.headers["cache-control"] == "no-store"
+    assert result.headers["content-type"].endswith("spreadsheetml.sheet")
+    assert result.headers["content-disposition"] == (
+        'attachment; filename="ShiftSync-2026-01-05.xlsx"'
+    )
+    sheet = load_workbook(BytesIO(result.content)).active
+    assert sheet["B2"].value.date() == week.week_start_date
+    assert sheet["H2"].value.date() == week.week_start_date + timedelta(days=6)
+    assert sheet["A3"].value == "=Nguyễn An"
+    assert sheet["A3"].data_type == "s"
+    assert sheet["B3"].value == "AM 07:00–12:00\n=Đêm 22:00–02:30"
+    assert sheet["I3"].value == 9.5
+    assert sheet["J3"].value is None
+    assert sheet["A4"].value == "Binh" and sheet["I4"].value == 0
 
 
 def test_worker_failure_restores_collecting(setup_week, monkeypatch):

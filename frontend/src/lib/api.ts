@@ -2,6 +2,7 @@
 
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { apiBase, fetchAdmin } from "./backend";
 import type {
   Assignment,
   AvailabilityInput,
@@ -13,10 +14,6 @@ import type {
   Template,
   Workspace,
 } from "../types";
-
-const base =
-  process.env.API_URL ??
-  (process.env.NODE_ENV === "production" ? "http://api:8000" : "http://127.0.0.1:8000");
 
 const errors: Record<number, string> = {
   403: "Mã sửa không đúng. Hãy kiểm tra lại tên và mã của bạn.",
@@ -31,7 +28,7 @@ async function request<T>(token: string, data?: AvailabilityInput) {
   if (!/^[\w-]+$/.test(token)) return { error: errors[404] };
   const path = `/public/schedules/${token}${data ? "/availabilities" : ""}`;
   try {
-    const response = await fetch(base + path, {
+    const response = await fetch(apiBase + path, {
       cache: "no-store",
       signal: AbortSignal.timeout(12000),
       ...(data && {
@@ -58,30 +55,13 @@ export async function saveAvailability(token: string, data: AvailabilityInput) {
 type Result<T> = { data: T; error?: never } | { error: string; data?: never };
 
 async function admin<T>(path: string, method = "GET", body?: unknown): Promise<Result<T>> {
-  const auth = path.startsWith("/auth/");
-  const token = (await cookies()).get("shiftsync")?.value;
-  if (!auth && !token) redirect("/login");
-  let response: Response;
-  try {
-    response = await fetch(base + path, {
-      method,
-      cache: "no-store",
-      signal: AbortSignal.timeout(12000),
-      headers: {
-        "Content-Type": "application/json",
-        ...(!auth && { Authorization: `Bearer ${token}` }),
-      },
-      body: JSON.stringify(body),
-    });
-  } catch {
-    return { error: "Không kết nối được máy chủ. Hãy thử lại." };
-  }
-  if (response.status === 401 && !auth) redirect("/login");
+  const response = await fetchAdmin(path, method, body);
+  if (!response) return { error: "Không kết nối được máy chủ. Hãy thử lại." };
   if (response.ok) return { data: await response.json() };
   const messages: Record<number, string> = {
     401: "Email hoặc mật khẩu không đúng.",
     404: "Không tìm thấy dữ liệu hoặc bạn không có quyền truy cập.",
-    409: auth
+    409: path.startsWith("/auth/")
       ? "Email này đã được đăng ký."
       : path === "/schedules"
         ? "Tuần này đã có lịch."
