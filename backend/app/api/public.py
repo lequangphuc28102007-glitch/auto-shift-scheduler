@@ -6,13 +6,21 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from redis import Redis, RedisError
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from app.api.deps import DB
 from app.core.security import hasher, verify_password
-from app.models import Availability, Schedule, ShiftTemplate, Workspace
+from app.models import (
+    Assignment,
+    Availability,
+    Schedule,
+    ShiftSwapRequest,
+    ShiftTemplate,
+    Workspace,
+)
 from app.schemas.availability import AvailabilityInput, AvailabilityReceipt
-from app.schemas.schedule import PublicSchedule
+from app.schemas.schedule import PublicSchedule, SwapCreate, SwapReceipt, SwapSlot
+from app.services.assignments import can_swap
 
 router = APIRouter(prefix="/public/schedules", tags=["public"])
 
@@ -123,3 +131,77 @@ def submit(
     db.commit()
     response.headers["Cache-Control"] = "no-store"
     return AvailabilityReceipt(id=row.id, edit_code=code)
+
+
+def find_slot(db: DB, schedule: Schedule, slot: SwapSlot):
+    # Use the names and dates printed on the published schedule, without exposing a roster.
+    matches = db.execute(
+        select(Assignment, Availability)
+        .join(Availability)
+        .join_from(Assignment, ShiftTemplate)
+        .where(
+            Assignment.workspace_id == schedule.workspace_id,
+            Assignment.schedule_id == schedule.id,
+            Assignment.shift_date == slot.shift_date,
+            ShiftTemplate.name == slot.shift_name,
+            func.lower(Availability.employee_name) == func.lower(slot.employee_name),
+        )
+        .limit(2)
+    ).all()
+    return matches[0] if len(matches) == 1 else None
+
+
+@router.post(
+    "/{share_token}/swap-requests",
+    status_code=201,
+    response_model=SwapReceipt,
+    dependencies=[Depends(limit_submissions)],
+)
+def request_swap(
+    share_token: str, data: SwapCreate, db: DB, response: Response
+) -> ShiftSwapRequest:
+    # Serialize submissions and decisions on the same week, including reversed pairs.
+    schedule = db.scalar(
+        select(Schedule).where(Schedule.share_token == share_token).with_for_update()
+    )
+    if not schedule:
+        raise HTTPException(404, "Schedule not found")
+    if schedule.status != "published":
+        raise HTTPException(409, "Swaps require a published schedule")
+    source = find_slot(db, schedule, data.source)
+    if not verify_password(
+        data.edit_code.get_secret_value(), source[1].edit_code_hash if source else None
+    ):
+        raise HTTPException(403, "Invalid shift or edit code")
+    target = find_slot(db, schedule, data.target)
+    if not target:
+        raise HTTPException(404, "Target shift not found")
+    first, requester = source
+    second, recipient = target
+    if not can_swap(db, first, second, requester, recipient):
+        raise HTTPException(409, "Shift swap conflicts with schedule")
+    scope = {"workspace_id": schedule.workspace_id, "schedule_id": schedule.id}
+    ids = (first.id, second.id)
+    pending = db.scalar(
+        select(ShiftSwapRequest.id)
+        .filter_by(**scope, status="pending")
+        .where(
+            or_(
+                ShiftSwapRequest.assignment_id.in_(ids),
+                ShiftSwapRequest.target_assignment_id.in_(ids),
+            )
+        )
+    )
+    if pending is not None:
+        raise HTTPException(409, "Shift already has a pending swap")
+    swap = ShiftSwapRequest(
+        **scope,
+        assignment_id=first.id,
+        target_assignment_id=second.id,
+        requester_id=requester.id,
+        target_id=recipient.id,
+    )
+    db.add(swap)
+    db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return swap

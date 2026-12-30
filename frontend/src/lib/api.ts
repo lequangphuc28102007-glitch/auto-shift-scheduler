@@ -158,3 +158,11 @@ export async function patchAssignment(
 export async function publish(id: number) {
   return admin<{ status: "published" }>(`/schedules/${Number(id)}/publish`, "POST");
 }
+
+export async function decideSwap(scheduleId: number, requestId: number, status: "approved" | "rejected") {
+  return admin<{ id: number; status: string }>(
+    `/schedules/${Number(scheduleId)}/swap-requests/${Number(requestId)}`,
+    "PATCH",
+    { status },
+  );
+}

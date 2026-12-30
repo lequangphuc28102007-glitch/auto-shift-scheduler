@@ -4,6 +4,7 @@ import ExportPngButton, { CopyScheduleButton } from "../../../../components/Expo
 import ScheduleBoard from "../../../../components/ScheduleBoard";
 import { scheduleDetail } from "../../../../lib/api";
 import { formatScheduleText } from "../../../../lib/formatters";
+import SwapRequests from "./SwapRequests";
 
 export default async function SchedulePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -15,6 +16,7 @@ export default async function SchedulePage({ params }: { params: Promise<{ id: s
         <Link href={data ? "/dashboard?workspace=" + data.workspace.id : "/dashboard"} className="plain">
           ← Lịch tuần
         </Link>
+        {data?.pending_swaps.length ? <SwapRequests board={data} /> : null}
         {data ? (
           <ScheduleBoard key={id + data.schedule.status} initial={data}>
             {data.schedule.status === "published" && (

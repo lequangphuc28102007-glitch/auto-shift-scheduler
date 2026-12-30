@@ -19,6 +19,7 @@ from app import worker
 from app.api import public
 from app.api.deps import current_user
 from app.core.database import get_db
+from app.core.security import hasher
 from app.main import app
 from app.models import (
     Assignment,
@@ -330,6 +331,83 @@ def test_export_published_week(setup_week, monkeypatch):
     assert sheet["I3"].value == 9.5
     assert sheet["J3"].value is None
     assert sheet["A4"].value == "Binh" and sheet["I4"].value == 0
+
+
+def test_shift_swap_request_and_review(setup_week, monkeypatch):
+    client, db, week, staff, _ = setup_week
+    scope = {"workspace_id": week.workspace_id, "schedule_id": week.id}
+    shift = db.scalar(select(ShiftTemplate).filter_by(workspace_id=week.workspace_id))
+    code = secrets.token_hex(4)
+    staff[0].edit_code_hash = hasher.hash(code)
+    slots = []
+    for day, employee in enumerate(staff):
+        employee.max_hours = 5
+        row = Assignment(
+            **scope,
+            availability_id=employee.id,
+            shift_template_id=shift.id,
+            shift_date=week.week_start_date + timedelta(days=day),
+        )
+        db.add(row)
+        slots.append(
+            {
+                "employee_name": employee.employee_name,
+                "shift_name": shift.name,
+                "shift_date": row.shift_date.isoformat(),
+            }
+        )
+    db.flush()
+    link = f"/public/schedules/{week.share_token}/swap-requests"
+    path = f"/schedules/{week.id}"
+    data = {"source": slots[0], "target": slots[1], "edit_code": code}
+    assert (
+        client.post("/public/schedules/invalid/swap-requests", json=data).status_code
+        == 404
+    )
+    assert client.post(link, json=data).status_code == 409
+    week.status = "published"
+    db.flush()
+    assert client.post(link, json=data | {"edit_code": "wrong"}).status_code == 403
+    assert client.post(link, json=data | {"workspace_id": -1}).status_code == 422
+    assert client.post(link, json=data | {"target": slots[0]}).status_code == 409
+    approved = {"status": "approved"}
+
+    def owners():
+        rows = client.get(path).json()["assignments"]
+        return [
+            a["availability_id"] for a in sorted(rows, key=lambda a: a["shift_date"])
+        ]
+
+    before = owners()
+    for status in ("rejected", "approved"):
+        submitted = client.post(link, json=data)
+        assert submitted.status_code == 201
+        request_id = submitted.json()["id"]
+        assert submitted.json() == {"id": request_id, "status": "pending"}
+        assert client.post(link, json=data).status_code == 409
+        pending = client.get(path).json()["pending_swaps"]
+        assert [s["id"] for s in pending] == [request_id]
+        url = f"{path}/swap-requests/{request_id}"
+        with monkeypatch.context() as m:
+            m.setitem(app.dependency_overrides, current_user, lambda: User(id=-1))
+            assert client.get(path).status_code == 404
+            assert client.patch(url, json=approved).status_code == 404
+        if status == "approved":
+            row.is_locked = True
+            db.flush()
+            assert client.patch(url, json=approved).status_code == 409
+            row.is_locked = False
+            staff[0].slots = {f"{row.shift_date}:{shift.id}": "busy_hard"}
+            db.flush()
+            assert client.patch(url, json=approved).status_code == 409
+            staff[0].slots = {}
+            db.flush()
+        assert owners() == before
+        result = client.patch(url, json={"status": status})
+        assert result.json() == {"id": request_id, "status": status}
+        assert client.patch(url, json=approved).status_code == 409
+        assert client.get(path).json()["pending_swaps"] == []
+        assert owners() == (before[::-1] if status == "approved" else before)
 
 
 def test_telegram_notifications(setup_week, monkeypatch):

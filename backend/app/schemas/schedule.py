@@ -1,6 +1,7 @@
 from datetime import UTC, date, datetime, time
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, computed_field
 
 from app.schemas.workspace import TemplateOut, WorkspaceOut
 
@@ -76,11 +77,43 @@ class EmployeeOut(BaseModel):
     slots: dict[str, str]
 
 
+class SwapSlot(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    employee_name: str = Field(min_length=1, max_length=100, pattern=r"^[^\x00]+$")
+    shift_date: date
+    shift_name: str = Field(min_length=1, max_length=200, pattern=r"^[^\x00]+$")
+
+
+class SwapCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source: SwapSlot
+    target: SwapSlot
+    edit_code: SecretStr = Field(min_length=1, max_length=64)
+
+
+class SwapDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["approved", "rejected"]
+
+
+class SwapReceipt(BaseModel):
+    id: int
+    status: str
+
+
+class PendingSwap(SwapReceipt):
+    assignment_id: int
+    target_assignment_id: int
+    requester_id: int
+    target_id: int
+
+
 class ScheduleDetail(BaseModel):
     workspace: WorkspaceOut
     schedule: ScheduleOut
     shift_templates: list[TemplateOut]
     employees: list[EmployeeOut]
     assignments: list[AssignmentOut]
+    pending_swaps: list[PendingSwap]
     job: JobOut | None
     warnings: list[dict]

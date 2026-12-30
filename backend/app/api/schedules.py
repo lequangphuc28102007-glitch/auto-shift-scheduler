@@ -12,6 +12,7 @@ from app.models import (
     Assignment,
     Availability,
     Schedule,
+    ShiftSwapRequest,
     ShiftTemplate,
     SolverJob,
     Workspace,
@@ -24,9 +25,11 @@ from app.schemas.schedule import (
     ScheduleCreate,
     ScheduleDetail,
     ScheduleOut,
+    SwapDecision,
+    SwapReceipt,
 )
 from app.services import notifier, queue
-from app.services.assignments import can_reassign
+from app.services.assignments import can_reassign, can_swap
 from app.services.schedule_xlsx import schedule_xlsx
 
 router = APIRouter(tags=["schedules"])
@@ -139,9 +142,56 @@ def schedule_detail(
             select(Availability).filter_by(**scope).order_by(Availability.id)
         ).all(),
         "assignments": db.scalars(select(Assignment).filter_by(**scope)).all(),
+        "pending_swaps": db.scalars(
+            select(ShiftSwapRequest)
+            .filter_by(**scope, status="pending")
+            .order_by(ShiftSwapRequest.id)
+        ).all()
+        if schedule.status == "published"
+        else [],
         "job": job,
         "warnings": last_success.warnings if last_success else [],
     }
+
+
+@router.patch("/schedules/{id}/swap-requests/{request_id}", response_model=SwapReceipt)
+def decide_swap(
+    schedule_id: ResourceId,
+    request_id: Annotated[int, Path(gt=0, le=2147483647)],
+    decision: SwapDecision,
+    db: DB,
+    user: CurrentUser,
+) -> ShiftSwapRequest:
+    schedule = owned_schedule(db, user, schedule_id)
+    scope = {"workspace_id": schedule.workspace_id, "schedule_id": schedule.id}
+    swap = db.scalar(select(ShiftSwapRequest).filter_by(**scope, id=request_id))
+    if not swap:
+        raise HTTPException(404, "Swap request not found")
+    if schedule.status != "published" or swap.status != "pending":
+        raise HTTPException(409, "Swap request is no longer pending")
+    if decision.status == "approved":
+        rows = db.execute(
+            select(Assignment, Availability)
+            .join(Availability)
+            .where(
+                Assignment.workspace_id == schedule.workspace_id,
+                Assignment.schedule_id == schedule.id,
+                Assignment.id.in_((swap.assignment_id, swap.target_assignment_id)),
+            )
+            .with_for_update(of=Assignment)
+        )
+        pairs = {a.id: (a, employee) for a, employee in rows}
+        first, requester = pairs[swap.assignment_id]
+        second, recipient = pairs[swap.target_assignment_id]
+        if (requester.id, recipient.id) != (
+            swap.requester_id,
+            swap.target_id,
+        ) or not can_swap(db, first, second, requester, recipient):
+            raise HTTPException(409, "Shift swap conflicts with schedule")
+        first.availability_id, second.availability_id = recipient.id, requester.id
+    swap.status = decision.status
+    db.commit()
+    return swap
 
 
 @router.post("/schedules/{id}/solve", status_code=202)

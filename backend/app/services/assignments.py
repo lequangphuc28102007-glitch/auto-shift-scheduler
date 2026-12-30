@@ -7,7 +7,13 @@ from sqlalchemy.orm import Session
 from app.models import Assignment, Availability, ShiftTemplate
 
 
-def can_reassign(db: Session, assignment: Assignment, employee: Availability) -> bool:
+def can_reassign(
+    db: Session,
+    assignment: Assignment,
+    employee: Availability,
+    *,
+    replacing_id: int | None = None,
+) -> bool:
     key = f"{assignment.shift_date}:{assignment.shift_template_id}"
     if employee.slots.get(key) == "busy_hard":
         return False
@@ -25,6 +31,8 @@ def can_reassign(db: Session, assignment: Assignment, employee: Availability) ->
     )
     spans = []
     for row, template in rows:
+        if row.id == replacing_id:
+            continue
         start = datetime.combine(row.shift_date, template.start_time)
         end = datetime.combine(row.shift_date, template.end_time)
         if end < start:
@@ -36,4 +44,24 @@ def can_reassign(db: Session, assignment: Assignment, employee: Availability) ->
     return (
         sum((end - start).total_seconds() for start, end in spans)
         <= employee.max_hours * 3600
+    )
+
+
+def can_swap(
+    db: Session,
+    source: Assignment,
+    target: Assignment,
+    requester: Availability,
+    recipient: Availability,
+) -> bool:
+    return (
+        not source.is_locked
+        and not target.is_locked
+        and requester.id != recipient.id
+        and source.availability_id == requester.id
+        and target.availability_id == recipient.id
+        and (source.shift_date, source.shift_template_id)
+        != (target.shift_date, target.shift_template_id)
+        and can_reassign(db, source, recipient, replacing_id=target.id)
+        and can_reassign(db, target, requester, replacing_id=source.id)
     )

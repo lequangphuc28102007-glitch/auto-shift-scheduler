@@ -51,7 +51,8 @@ export default function ScheduleBoard({
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const [board, setBoard] = useState(initial);
+  const [draft, setBoard] = useState(initial);
+  const board = initial.schedule.status === "published" ? initial : draft;
   const { employees, assignments, schedule, warnings, job, shift_templates } = board;
   const [jobId, setJobId] = useState(schedule.status === "processing" ? job?.job_id : undefined);
   const [selected, setSelected] = useState<Assignment>();

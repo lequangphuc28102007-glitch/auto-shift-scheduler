@@ -9,6 +9,9 @@ from app.core.database import Base
 class Assignment(Base):
     __tablename__ = "assignments"
     __table_args__ = (
+        UniqueConstraint(
+            "workspace_id", "schedule_id", "id", name="uq_assignment_scope"
+        ),
         ForeignKeyConstraint(
             ["workspace_id", "schedule_id", "availability_id"],
             [

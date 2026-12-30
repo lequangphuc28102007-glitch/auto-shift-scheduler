@@ -65,6 +65,13 @@ export type ScheduleDetail = {
   shift_templates: (ShiftTemplate & { is_active: boolean })[];
   employees: (Omit<AvailabilityInput, "edit_code"> & { id: number })[];
   assignments: Assignment[];
+  pending_swaps: {
+    id: number;
+    assignment_id: number;
+    target_assignment_id: number;
+    requester_id: number;
+    target_id: number;
+  }[];
   job: Job | null;
   warnings: { shift_date: string; shift_template_id: number; missing: number }[];
 };
