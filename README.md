@@ -1,22 +1,24 @@
 # ShiftSync
 
-ShiftSync giúp quản lý cửa hàng xếp ca tuần theo lịch học của nhân viên.
-Nhân viên mở liên kết từ Zalo để đăng ký mà không cần tài khoản. Quản lý
-có thể khóa ca, xem cảnh báo thiếu người và chia sẻ lịch đã chốt.
+ShiftSync helps store managers plan weekly shifts around employees' class schedules.
+Employees can submit their availability through a link shared on Zalo without
+creating an account. Managers can lock shift assignments, see which shifts
+are understaffed, and share the final schedule.
 
-## Công nghệ
+## Tech stack
 
-| Thành phần | Công nghệ |
+| Component | Technologies |
 | --- | --- |
 | Web | Next.js, TypeScript, Node.js 24, pnpm |
 | API | Python 3.12, FastAPI, SQLAlchemy, Alembic, PostgreSQL 17 |
-| Xếp lịch | Redis 7, RQ, Google OR-Tools CP-SAT |
-| Triển khai và kiểm tra | Docker Compose, GitHub Actions, Ruff, pytest, ESLint, Gitleaks |
+| Scheduling | Redis 7, RQ, Google OR-Tools CP-SAT |
+| Deployment and testing | Docker Compose, GitHub Actions, Ruff, pytest, ESLint, Gitleaks |
 
-## Chạy nhanh bằng Docker Compose
+## Quick start with Docker Compose
 
-Cài Docker với Compose v2. Mở PowerShell tại thư mục gốc và tạo `.env`
-từ [cấu hình mẫu](.env.example) nếu chưa có.
+Install Docker with Compose v2. Open PowerShell in the repository root.
+If you don't already have a `.env` file, create one from the
+[example configuration](.env.example).
 
 ```powershell
 if (-not (Test-Path -LiteralPath .env)) {
@@ -24,9 +26,9 @@ if (-not (Test-Path -LiteralPath .env)) {
 }
 ```
 
-Trong `.env` mới, đặt `POSTGRES_PASSWORD` và `SECRET_KEY` thành hai chuỗi
-hex ngẫu nhiên khác nhau, mỗi chuỗi 64 ký tự. Giữ nguyên các URL mặc định.
-Có thể để trống cấu hình Telegram.
+In the new `.env` file, set `POSTGRES_PASSWORD` and `SECRET_KEY` to two
+different random hexadecimal strings, each 64 characters long. Keep the
+default URLs. You can leave the Telegram settings blank.
 
 ```powershell
 docker compose config --quiet
@@ -34,17 +36,20 @@ docker compose up -d --build --wait
 docker compose exec api alembic upgrade head
 ```
 
-Mở [ShiftSync](http://127.0.0.1:3000/login) để tạo tài khoản và cửa hàng.
-Xem [Swagger UI](http://127.0.0.1:8000/docs) hoặc [trạng thái API](http://127.0.0.1:8000/health).
+Open [ShiftSync](http://127.0.0.1:3000/login) to create an account and set up a store.
+Explore the API in [Swagger UI](http://127.0.0.1:8000/docs) or
+[check the API's health](http://127.0.0.1:8000/health).
 
-Dùng `docker compose down` để dừng dịch vụ và giữ dữ liệu. Trước khi nâng cấp,
-sao lưu PostgreSQL bằng `pg_dump`. Nếu quay về phiên bản cũ, dựng lại dịch vụ
-từ commit ổn định và khôi phục bản sao lưu khi lược đồ không tương thích.
+Run `docker compose down` to stop the services and keep your data.
+Before upgrading, back up PostgreSQL with `pg_dump`. To roll back, rebuild
+the services from a stable commit. If the database schema is incompatible
+with that version, restore the backup.
 
-## Kiểm tra mã nguồn
+## Lint, test, and build
 
-Chạy từ thư mục gốc với Python 3.12, uv, Node.js 24 và pnpm 11.25.0.
-Các lệnh dưới đây tương ứng với [quy trình CI](.github/workflows/ci.yml).
+Run these commands from the repository root with Python 3.12, uv, Node.js 24,
+and pnpm 11.25.0. They match the backend and frontend checks in the
+[CI workflow](.github/workflows/ci.yml).
 
 ```powershell
 Push-Location backend
@@ -60,11 +65,13 @@ pnpm build
 Pop-Location
 ```
 
-Để chạy đủ kiểm thử tích hợp, đặt `TEST_DATABASE_URL` trỏ tới PostgreSQL 17
-riêng đã chạy migration và `TEST_REDIS_URL` trỏ tới Redis 7 riêng trước khi chạy
-pytest. Nếu thiếu biến tương ứng, pytest bỏ qua các bài cần dịch vụ đó.
+To run all integration tests, set `TEST_DATABASE_URL` to point to a dedicated
+PostgreSQL 17 test database with all migrations applied. Set `TEST_REDIS_URL`
+to point to a dedicated Redis 7 test instance. Set both variables before
+running pytest. If either variable is missing, pytest skips the tests that
+require the corresponding service.
 
-## Tài liệu
+## Documentation
 
-- [AGENTS.md](AGENTS.md) hướng dẫn AI làm việc trong repo.
-- [Đặc tả ShiftSync](docs/SRS_ShiftSync.md) mô tả yêu cầu, kiến trúc, dữ liệu và tiêu chí nghiệm thu.
+- [AGENTS.md](AGENTS.md) provides instructions for AI agents working in this repository.
+- The [ShiftSync specification](docs/SRS_ShiftSync.md) covers requirements, architecture, the data model, and acceptance criteria.
