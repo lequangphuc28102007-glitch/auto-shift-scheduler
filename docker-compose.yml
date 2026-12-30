@@ -3,6 +3,7 @@ x-backend: &backend
   environment: &backend-env
     DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
     REDIS_URL: ${REDIS_URL:?Set REDIS_URL in .env}
+    TELEGRAM_CHAT_IDS: ${TELEGRAM_CHAT_IDS:-}
   depends_on:
     postgres:
       condition: service_healthy
@@ -47,6 +48,10 @@ services:
 
   worker:
     <<: *backend
+    environment:
+      <<: *backend-env
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-}
     command: ["python", "-m", "app.worker"]
 
   web:

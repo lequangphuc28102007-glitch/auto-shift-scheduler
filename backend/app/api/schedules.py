@@ -25,7 +25,7 @@ from app.schemas.schedule import (
     ScheduleDetail,
     ScheduleOut,
 )
-from app.services import queue
+from app.services import notifier, queue
 from app.services.assignments import can_reassign
 from app.services.schedule_xlsx import schedule_xlsx
 
@@ -61,6 +61,7 @@ def create_schedule(
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(409, "Schedule already exists") from exc
+    notifier.enqueue(schedule.id, data.workspace_id, "collecting")
     response.headers["Cache-Control"] = "no-store"
     return schedule
 
@@ -239,6 +240,8 @@ def publish(schedule_id: ResourceId, db: DB, user: CurrentUser) -> dict[str, str
     schedule = owned_schedule(db, user, schedule_id)
     if schedule.status != "draft":
         raise HTTPException(409, "Only drafts can be published")
+    workspace_id = schedule.workspace_id
     schedule.status = "published"
     db.commit()
+    notifier.enqueue(schedule_id, workspace_id, "published")
     return {"status": "published"}

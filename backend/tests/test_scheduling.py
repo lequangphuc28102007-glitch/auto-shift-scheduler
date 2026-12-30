@@ -1,8 +1,10 @@
+import json
 import os
 import secrets
 from datetime import UTC, date, datetime, time, timedelta
 from io import BytesIO
 from time import perf_counter
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -26,7 +28,7 @@ from app.models import (
     User,
     Workspace,
 )
-from app.services import queue, solver
+from app.services import notifier, queue, solver
 
 pytestmark = pytest.mark.skipif(
     not (os.getenv("TEST_DATABASE_URL") and os.getenv("TEST_REDIS_URL")),
@@ -36,6 +38,7 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture
 def scheduling_client(monkeypatch):
+    monkeypatch.delenv("TELEGRAM_CHAT_IDS", raising=False)
     engine = create_engine(os.environ["TEST_DATABASE_URL"])
     redis = Redis.from_url(os.environ["TEST_REDIS_URL"])
     name = secrets.token_hex(8)
@@ -45,6 +48,7 @@ def scheduling_client(monkeypatch):
 
     with engine.connect() as conn, conn.begin() as tx, Session(conn) as db:
         monkeypatch.setattr(worker, "get_engine", lambda: conn)
+        monkeypatch.setattr(notifier, "get_engine", lambda: conn)
         monkeypatch.setattr(queue, "get_engine", lambda: conn)
 
         def sessions():
@@ -326,6 +330,62 @@ def test_export_published_week(setup_week, monkeypatch):
     assert sheet["I3"].value == 9.5
     assert sheet["J3"].value is None
     assert sheet["A4"].value == "Binh" and sheet["I4"].value == 0
+
+
+def test_telegram_notifications(setup_week, monkeypatch):
+    client, _, week, _, jobs = setup_week
+    workspace = week.workspace_id
+    token = secrets.token_urlsafe()
+    monkeypatch.setenv(
+        "TELEGRAM_CHAT_IDS", json.dumps({workspace: -101, workspace + 1: -102})
+    )
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", token)
+    monkeypatch.setenv("PUBLIC_WEB_URL", "https://schedule.example.org/")
+    telegram = Mock()
+    monkeypatch.setattr(notifier, "HTTPSConnection", telegram)
+    connection = telegram.return_value
+    connection.getresponse.return_value.status = 200
+    connection.getresponse.return_value.read.return_value = b'{"ok":true}'
+    deadline = datetime.now(UTC) + timedelta(days=1)
+    data = {
+        "workspace_id": workspace,
+        "week_start_date": (deadline.date() + timedelta(days=7)).isoformat(),
+        "deadline_at": deadline.isoformat(),
+    }
+    response = client.post("/schedules", json=data)
+    assert response.status_code == 201
+    opened = response.json()
+    assert client.post("/schedules", json=data).status_code == 409
+    notifier.enqueue(opened["id"], workspace, "collecting")
+    assert len(jobs) == 1
+    assert jobs.jobs[0].args == [opened["id"], workspace, "collecting"]
+    notifier.notify(opened["id"], workspace + 1, "collecting")
+    notifier.notify(week.id, workspace, "collecting")  # Expired deadline.
+    telegram.assert_not_called()
+    run_next(jobs)
+    method, path, body, _ = connection.request.call_args.args
+    assert method == "POST" and path == f"/bot{token}/sendMessage"
+    message = json.loads(body)
+    assert message["chat_id"] == -101
+    assert message["text"].endswith(
+        "https://schedule.example.org/s/" + opened["share_token"]
+    )
+    assert message["link_preview_options"]["is_disabled"]
+
+    path = f"/schedules/{week.id}"
+    assert client.post(path + "/solve").status_code == 202
+    run_next(jobs)
+    assert client.post(path + "/publish").status_code == 200
+    assert client.post(path + "/publish").status_code == 409
+    assert len(jobs) == 1
+    assert connection.request.call_count == 1
+    run_next(jobs)
+    assert connection.request.call_count == 2
+    published = json.loads(connection.request.call_args.args[2])
+    assert published["chat_id"] == -101
+    assert "AM 07:00–12:00" in published["text"]
+    assert "An" in published["text"] and "Binh" in published["text"]
+    assert "/s/" not in published["text"]
 
 
 def test_worker_failure_restores_collecting(setup_week, monkeypatch):
